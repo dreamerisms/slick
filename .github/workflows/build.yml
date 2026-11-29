@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APK and Windows app
 
 on:
   push:
@@ -48,3 +48,48 @@ jobs:
           name: Slick build ${{ steps.rel.outputs.tag }}
           prerelease: true
           files: slick-build-${{ steps.rel.outputs.tag }}.apk
+
+  # Windows: the same scene pages in a Tauri shell with Windows audio and media sessions.
+  # Runs after the APK job so it can attach to the release that job just made.
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Build the Windows app
+        working-directory: desktop
+        run: |
+          npm install --no-audit --no-fund
+          npx tauri build
+
+      - name: Read release label
+        id: rel
+        shell: bash
+        run: echo "tag=$(tr -d '[:space:]' < release.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Name the files
+        shell: bash
+        run: |
+          cp desktop/src-tauri/target/release/slick.exe "slick-build-${{ steps.rel.outputs.tag }}-windows-portable.exe"
+          cp desktop/src-tauri/target/release/bundle/nsis/*.exe "slick-build-${{ steps.rel.outputs.tag }}-windows-setup.exe"
+
+      - name: Attach to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ steps.rel.outputs.tag }}
+          name: Slick build ${{ steps.rel.outputs.tag }}
+          prerelease: true
+          files: |
+            slick-build-${{ steps.rel.outputs.tag }}-windows-portable.exe
+            slick-build-${{ steps.rel.outputs.tag }}-windows-setup.exe
