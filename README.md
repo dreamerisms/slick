@@ -20,3 +20,12 @@ Android shell for the Slick audio-reactive liquid visualizer.
   `release.txt`: a new number for feature releases (16), a letter for fixes on top of one (16a, 16b).
 - The debug signing key in `app/keystore/` is a throwaway key so updates install over each other.
   Never use it for a Play Store build.
+
+## Windows
+
+`desktop/` wraps the same scene pages (`app/src/main/assets`) in a Tauri window. Rust handles Windows audio:
+loopback of any output device (everything the PC plays) or any input, with the same three-band hit detection as the
+phone's capture route. It also reads now playing and play/pause/skip from Windows media sessions. Every release
+gets `-windows-setup.exe` (installer) and `-windows-portable.exe` (no install) next to the APK.
+
+Keys: F11 or F fullscreen, Esc leaves it, H hides the HUD, left/right arrows switch scenes, double-click toggles fullscreen.
