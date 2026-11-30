@@ -6,7 +6,8 @@ Android shell for the Slick audio-reactive liquid visualizer.
   survey of nearby Wi-Fi and Bluetooth), `web/glyph.html` (Glyph, an ASCII-rendered 3D object that turns with
   the phone) and `web/trace.html` (Trace, the song drawn as a live treemap of bars in layers of ink on trace paper,
   2D canvas) and `web/vector.html` (Vector, an infinite glowing tunnel on a mono CRT whose rings are shaped by the
-  audio) are the scene sources. The Cycle chip hops between scenes at random on a timer.
+  audio) and `web/velvet.html` (Velvet, audio-reactive flocked velvet that always fills the screen) are the scene
+  sources. The Cycle chip hops between scenes at random on a timer.
   Switch scenes from the strip at the top of the panel; the app remembers the last one.
 - Every scene has a Motion driver: **Gyro** follows the phone (or the car), **Beat** ignores the sensors and lets
   kicks, snares and bass move the scene instead.

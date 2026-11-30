@@ -49,7 +49,7 @@
 
   /* no gyro on a desktop: scenes start in Beat mode until the user picks otherwise */
   try {
-    for (const k of ['slick01', 'hyper01', 'signal01', 'glyph01', 'trace01', 'vector01'])
+    for (const k of ['slick01', 'hyper01', 'signal01', 'glyph01', 'trace01', 'vector01', 'velvet01'])
       if (!localStorage.getItem(k)) localStorage.setItem(k, JSON.stringify({ mdrive: 'beat' }));
   } catch (e) {}
 
