@@ -126,7 +126,7 @@ const DESK=!!(NATIVE&&NATIVE.desktop);
 try{localStorage.setItem('slickScene','trace');}catch(e){}
 
 /* ---------- canvas: drawn flat in 2D, layer over layer, like sheets on a light table ---------- */
-const cv=$('gl'),cx=cv.getContext('2d',{alpha:false});
+const cv=$('gl'),MAIN=cv.getContext('2d',{alpha:false});let cx=MAIN;
 const MONO='"JetBrains Mono",ui-monospace,Menlo,monospace',SERIF='"Instrument Serif",Georgia,"Times New Roman",serif',GROT='"Big Shoulders Display","Arial Narrow",Impact,sans-serif';
 let W=1,H=1,DPR=1,pats=null,artDirty=true;
 const ca=(hex,a)=>{const n=parseInt(hex.slice(1),16);return`rgba(${n>>16},${n>>8&255},${n&255},${a})`;};
@@ -142,7 +142,7 @@ function buildPats(){const ink=S.ink;pats={
 function resize(){const d=Math.min(window.devicePixelRatio||1,1.5),w=Math.max(2,Math.round(cv.clientWidth*d)),h=Math.max(2,Math.round(cv.clientHeight*d));
  if(w===cv.width&&h===cv.height&&d===DPR&&pats)return;cv.width=w;cv.height=h;DPR=d;W=cv.clientWidth;H=cv.clientHeight;buildPats();SPR.clear();headKey='';}
 function applyColors(){const r=document.documentElement.style;r.setProperty('--volt',S.pop1);r.setProperty('--pink',S.ink);r.setProperty('--ppap',S.paper);if(pats)buildPats();}
-if(!cx){$('fatal').hidden=false;throw new Error('no 2d');}
+if(!MAIN){$('fatal').hidden=false;throw new Error('no 2d');}
 
 /* ---------- the song as bars: four kicks close a bar; each bar keeps its hits and its own energy trace ---------- */
 const bars=[];let barN=0,cur=null,barDur=2.2,lastKick=0,songT=0,eLong=.3,hatT=0,pulls=0,liveRect=null;
@@ -258,7 +258,7 @@ function paint(){
   h+=`<div class="seg">${NATIVE?'':'<button id="fs">Fullscreen</button>'}<button id="reset">Reset controls</button></div><input type="file" id="file" accept="audio/*" hidden>`;
   h+=`<div class="grp"><label class="lab" for="code">Settings code</label><input type="text" id="code" placeholder="Paste a code to load a look" autocomplete="off" spellcheck="false"><div class="seg"><button id="copyset">Copy my settings</button><button id="applyset">Load code</button></div></div>`;}
  if(S.tab==='react')h+=`<p class="note">Kick: grows the live bar, blinks K blocks. Snare: slides a sheet, flips a cell. Hat: blinks dots. A hard drop can pull a foil card.</p>`;
- if(S.tab==='grid'){h+=seg('order',[['size','By size'],['time','Timeline']],'Order');h+=`<p class="note">Each cell is a bar of the song (four kicks), sized by how hard it hit. Inside: K solid, S hatch, H dots.</p>`;}
+ if(S.tab==='grid'){h+=`<p class="note">Each cell is a bar of the song (four kicks), in song order, sized by how hard it hit. Inside: K solid, S hatch, H dots.</p>`;}
  if(S.tab==='motion'){const bm=S.mdrive==='beat';h+=seg('mdrive',[['gyro','Gyro'],['beat','Beat']],'Motion driver');
   if(!bm)h+=seg('tinv',[[false,'Natural'],[true,'Inverted']],'Direction');
   h+=`<p class="note">${bm?'Kicks and snares shove the layers apart.':'Turns and g-forces slide the layers apart.'} Drag to peel them by hand.</p>`;}
@@ -524,6 +524,13 @@ function sprite(key,w,h,draw){let c=SPR.get(key);if(c)return c;c=document.create
 const mw=(str,fs)=>str.length*fs*.6;
 /* ---------- drawing ---------- */
 function plus(x,y,s){cx.beginPath();cx.moveTo(x-s,y+.5);cx.lineTo(x+s,y+.5);cx.moveTo(x+.5,y-s);cx.lineTo(x+.5,y+s);cx.stroke();}
+/* the back layer is faint and slow, so it repaints into an image at 10 fps; the foreground stays at full rate */
+let backCan=null,backT=-9;const BPAD=90;
+function drawBackCached(t){if(S.back<.01)return;
+ if(!backCan||t-backT>.1){backT=t;if(!backCan)backCan=document.createElement('canvas');const pw=Math.ceil((W+BPAD*2)*DPR),ph=Math.ceil((H+BPAD*2)*DPR);
+  if(backCan.width!==pw||backCan.height!==ph){backCan.width=pw;backCan.height=ph;}const g=backCan.getContext('2d');g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,pw,ph);g.setTransform(DPR,0,0,DPR,BPAD*DPR,BPAD*DPR);
+  cx=g;try{drawBack(t);}finally{cx=MAIN;}}
+ cx.drawImage(backCan,-BPAD,-BPAD,W+BPAD*2,H+BPAD*2);}
 function drawBack(t){const a=S.back;if(a<.01)return;
  if(artCan){const s=artSz*(1+lvl[0]*.025);cx.globalAlpha=a*.3;cx.drawImage(artCan,W-s*.92,(H-s)/2,s,s);cx.globalAlpha=1;}
  cx.lineWidth=1;cx.textBaseline='alphabetic';
@@ -571,19 +578,34 @@ function chPath(x,y,w,h,c,ci){cx.beginPath();const P=[[x,y],[x+w,y],[x+w,y+h],[x
   i?cx.lineTo(X+ax*c,Y+ay*c):cx.moveTo(X+ax*c,Y+ay*c);cx.lineTo(X+bx*c,Y+by*c);}else i?cx.lineTo(X,Y):cx.moveTo(X,Y);}cx.closePath();}
 function cutCorner(x,y,w,h,c,ci){const X=ci===1||ci===2?x+w:x,Y=ci>=2?y+h:y,sx=ci===1||ci===2?-1:1,sy=ci>=2?-1:1;
  cx.beginPath();cx.moveTo(X-sx,Y-sy);cx.lineTo(X+sx*c,Y-sy);cx.lineTo(X-sx,Y+sy*c);cx.closePath();cx.fill();}
+/* a bar's interior (K/S/H blocks, coral patch, label) rendered into its own image at its target size */
+function cellBitmap(b,w,h,dd){const W2=Math.max(4,Math.round(w/2)*2),H2=Math.max(4,Math.round(h/2)*2),ci=hsh(b.id)%4,ch=Math.min(14,W2*.22,H2*.22);
+ const key=W2+'|'+H2+'|'+b.k+'|'+b.s+'|'+b.h+'|'+(b.live?1:0)+'|'+Math.round(b.e*10)+'|'+Math.round(dd*10)+'|'+Math.round(S.nest*10)+'|'+S.ink+S.paper+S.pop1+'|'+Math.round(S.pop*10)+'|'+DPR;
+ if(b.ck===key&&b.cv)return b.cv;if(!b.cv)b.cv=document.createElement('canvas');const c=b.cv,pw=Math.ceil(W2*DPR),ph=Math.ceil(H2*DPR);if(c.width!==pw||c.height!==ph){c.width=pw;c.height=ph;}
+ const g=c.getContext('2d');g.setTransform(DPR,0,0,DPR,0,0);g.clearRect(0,0,W2,H2);b.cr=[null,null,null];
+ if(S.nest>.02&&W2>8&&H2>8){const cc=[],its=[{id:0,w:b.k+.35,ref:0},{id:1,w:b.s+.35,ref:1},{id:2,w:b.h*.35+.35,ref:2}].sort((p,q)=>q.w-p.w),pad=1+3*S.nest;
+  squarify(its,pad,pad,W2-2*pad,H2-2*pad,cc);
+  for(const q of cc){const i=q.ref;b.cr[i]=[q.x/W2,q.y/H2,q.w/W2,q.h/H2];if(q.w<1.5||q.h<1.5)continue;
+   if(i===0){g.fillStyle=S.ink;g.globalAlpha=.9;g.fillRect(q.x,q.y,q.w,q.h);g.globalAlpha=1;}
+   else{g.fillStyle=i===1?pats.hatch:pats.dots;g.fillRect(q.x,q.y,q.w,q.h);g.strokeStyle=ca(S.ink,.6);g.lineWidth=1;g.strokeRect(Math.round(q.x)+.5,Math.round(q.y)+.5,Math.max(0,Math.round(q.w)-1),Math.max(0,Math.round(q.h)-1));}
+   if(q.w>34&&q.h>15&&dd>.25){const lab=['K','S','H'][i]+'×'+p2([b.k,b.s,b.h][i]);g.font=`700 8px ${MONO}`;g.textBaseline='top';
+    if(i!==0){g.fillStyle=S.paper;g.fillRect(q.x+2,q.y+2,mw(lab,8)+5,11);g.fillStyle=S.ink;}else g.fillStyle=S.paper;g.fillText(lab,q.x+4,q.y+4);}}}
+ if(b.pin&&S.pop>.02&&W2>16&&H2>16){const q=Math.min(W2,H2)*.6;g.fillStyle=ca(S.pop1,.62*S.pop);g.fillRect(W2*.5-q*.3,H2*.5-q*.4,q,q);}
+ if(W2>64&&H2>26&&dd>.05){const two=H2>48&&dd>.45,l1=(b.live?'● ':'')+'BAR '+String(b.id).padStart(3,'0')+(W2>140&&dd>.3?'  '+tc(b.ts):''),l2=`K${p2(b.k)} S${p2(b.s)} H${p2(b.h)} E${b.e.toFixed(1)}`;
+  const tw=Math.max(mw(l1,9),two?mw(l2,8):0),tx=(ci===0?ch:0)+4,ty=4;g.fillStyle=S.paper;g.fillRect(tx,ty,Math.min(W2-8-(ci===0?ch:0),tw+8),two?25:14);g.fillStyle=S.ink;g.textBaseline='top';
+  g.font=`700 9px ${MONO}`;g.fillText(l1,tx+4,ty+3);if(two){g.font=`400 8px ${MONO}`;g.fillStyle=ca(S.ink,.75);g.fillText(l2,tx+4,ty+14);}}
+ b.ck=key;return c;}
 function drawCells(t){const g=1+S.gap*7,dd=S.data;cx.textAlign='left';liveRect=null;let liveC=null,rareC=null;
  for(const d of disp.values()){const b=d.ref;const x=d.x+g/2,y=d.y+g/2,w=d.w-g,h=d.h-g;if(w<3||h<3)continue;
   if(b.spec){drawSpec(x,y,w,h,t);continue;}
   const ch=Math.min(14,w*.22,h*.22),ci=hsh(b.id)%4,age=b.live?1:Math.max(.5,1-(barN-b.id)/Math.max(4,S.hist)*.55);
-  if(S.nest>.02&&w>8&&h>8){const cc=[],its=[{id:0,w:b.cw[0],ref:0},{id:1,w:b.cw[1],ref:1},{id:2,w:b.cw[2],ref:2}].sort((p,q)=>q.w-p.w),pad=1+3*S.nest;
-   squarify(its,x+pad,y+pad,w-2*pad,h-2*pad,cc);for(const c of cc)drawChild(b,c.ref,c,age);}
-  if(b.pin&&S.pop>.02&&w>16&&h>16){const q=Math.min(w,h)*.6;cx.fillStyle=ca(S.pop1,.62*S.pop);cx.fillRect(x+w*.5-q*.3,y+h*.5-q*.4,q,q);}
-  if(b.inv>.05){cx.fillStyle=ca(S.ink,b.inv*.75);cx.fillRect(x,y,w,h);}
+  /* one stamp of the cached interior, stretched slightly while the box is easing to its new size */
+  const bm=cellBitmap(b,Math.max(4,(d.alive?d.tw:d.w)-g),Math.max(4,(d.alive?d.th:d.h)-g),dd);cx.globalAlpha=age;cx.drawImage(bm,x,y,w,h);
+  if(b.cr)for(let i=0;i<3;i++){const f=b.fl[i],r=b.cr[i];if(f<.04||!r)continue;cx.globalAlpha=age*f*(i?.6:1);
+   cx.fillStyle=i===0?(S.pop>.02?S.pop1:S.paper):i===1?(S.pop>.02?S.pop1:S.ink):(S.pop>.02?S.pop2:S.ink);cx.fillRect(x+r[0]*w,y+r[1]*h,r[2]*w,r[3]*h);}
+  cx.globalAlpha=1;if(b.inv>.05){cx.fillStyle=ca(S.ink,b.inv*.75);cx.fillRect(x,y,w,h);}
   cx.fillStyle=S.paper;cutCorner(x,y,w,h,ch,ci);
   cx.globalAlpha=age;cx.strokeStyle=S.ink;cx.lineWidth=1;chPath(Math.round(x)+.5,Math.round(y)+.5,Math.round(w)-1,Math.round(h)-1,ch,ci);cx.stroke();
-  if(w>64&&h>26&&dd>.05){const two=h>48&&dd>.45,l1=(b.live?'● ':'')+'BAR '+String(b.id).padStart(3,'0')+(w>140&&dd>.3?'  '+tc(b.ts):''),l2=`K${p2(b.k)} S${p2(b.s)} H${p2(b.h)} E${b.e.toFixed(2)}`;
-   const tw=Math.max(mw(l1,9),two?mw(l2,8):0),tx=x+(ci===0?ch:0)+4,ty=y+4;cx.fillStyle=S.paper;cx.fillRect(tx,ty,Math.min(w-8-(ci===0?ch:0),tw+8),two?25:14);cx.fillStyle=S.ink;cx.textBaseline='top';
-   cx.font=`700 9px ${MONO}`;cx.fillText(l1,tx+4,ty+3);if(two){cx.font=`400 8px ${MONO}`;cx.fillStyle=ca(S.ink,.75);cx.fillText(l2,tx+4,ty+14);}}
   cx.fillStyle=S.ink;tri(Math.round(d.x),Math.round(d.y),3.4);cx.globalAlpha=1;
   if(b.live)liveC=[x,y,w,h,ch,ci];if(b.id===rare.id)rareC=[x,y,w,h,ch,ci];}
  /* the live bar: foil edge, and a ring that fills as its four kicks land */
@@ -659,13 +681,13 @@ function frame(nowMs){requestAnimationFrame(frame);const t=nowMs/1000,fdt=Math.m
  for(const b of bars){const tg=[b.k+.35,b.s+.35,b.h*.35+.35];for(let i=0;i<3;i++){b.cw[i]+=(tg[i]-b.cw[i])*k;b.fl[i]*=Math.exp(-fdt*9);}b.inv*=Math.exp(-fdt*8);}
  /* lay out the bars, and their four-bar sections behind them */
  const m=Math.max(14,Math.min(W,H)*.035),X0=m,Y0=m,WW=W-2*m,HH=H-2*m,items=bars.map(b=>({id:b.id,w:Math.max(.05,b.w),ref:b}));
- if(S.order==='size')items.sort((p,q)=>q.w-p.w);else items.reverse();
+ /* song order: the new bar enters at the end, the oldest leaves at the start, so each box only shifts a slot as it grows or shrinks */
  /* the spectrum band rides the top or bottom edge, left or right; the bars fill the rest */
  const bTop=bandTop||!!window.__npShown,bh=Math.max(40,Math.min(76,HH*.15)),sw=W<H?WW:Math.max(260,WW*.46),yb=bTop?Y0:Y0+HH-bh,xs=bandLeft?X0:X0+WW-sw;
  const r1={x:bandLeft?X0+sw:X0,y:yb,w:WW-sw,h:bh},r2={x:X0,y:bTop?Y0+bh:Y0,w:WW,h:HH-bh};
  const tg=[{id:'spec',ref:SPEC,v:new Float32Array([xs,yb,xs+sw,yb,xs+sw,yb+bh,xs,yb+bh]),s:[xs,yb,sw,bh],rect:1}];
  let it1=[],it2=items;if(r1.w>50&&items.length>2){const a1=r1.w*r1.h,share=a1/(a1+r2.w*r2.h);let tot=0,acc=0;for(const i of items)tot+=i.w;it2=[];
-  for(let i=items.length-1;i>=0;i--){if(acc<share*tot&&it1.length<items.length-2){it1.push(items[i]);acc+=items[i].w;}else it2.unshift(items[i]);}}
+  for(let i=0;i<items.length;i++){if(acc<share*tot&&it1.length<items.length-2){it1.push(items[i]);acc+=items[i].w;}else it2.push(items[i]);}}
  {const rr=[];squarify(it2,r2.x,r2.y,r2.w,r2.h,rr);squarify(it1,r1.x,r1.y,r1.w,r1.h,rr);for(const r of rr)tg.push(rectCell(r,r.x,r.y,r.w,r.h));}polySettle(disp,tg,k);
  const sec=new Map();for(const b of bars){const g=(b.id-1)>>2;sec.set(g,(sec.get(g)||0)+b.w);}
  const sit=[...sec].reverse().map(([g,w])=>({id:g,w,ref:{n:g+1}})),st=[];squarify(sit,-30,-30,W+60,H+60,st);settle(secDisp,st,k*.5);
@@ -674,7 +696,7 @@ function frame(nowMs){requestAnimationFrame(frame);const t=nowMs/1000,fdt=Math.m
  const D=S.drift,dx=(Math.sin(t*.11)*24+Math.sin(t*.07)*12)*D,dy=Math.cos(t*.09)*14*D;
  cx.setTransform(DPR,0,0,DPR,0,0);cx.globalAlpha=1;cx.globalCompositeOperation='source-over';
  cx.fillStyle=S.paper;cx.fillRect(0,0,W,H);
- cx.save();cx.translate(-par.x*1.6+dx,-par.y*1.6+dy);drawBack(t);cx.restore();
+ cx.save();cx.translate(-par.x*1.6+dx,-par.y*1.6+dy);drawBackCached(t);cx.restore();
  cx.save();cx.translate(-par.x*1.1,-par.y*1.1);drawHead();cx.restore();
  cx.save();cx.translate(par.x*.45,par.y*.45);drawCells(t);cx.restore();
  cx.save();cx.translate(par.x*1.25-dx*.6,par.y*1.25-dy*.6);drawSheets(t,k);drawFront(t);cx.restore();
